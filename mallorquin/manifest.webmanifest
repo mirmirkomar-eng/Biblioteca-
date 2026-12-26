@@ -1,0 +1,30 @@
+{
+  "id": "/Biblioteca-/mallorquin/",
+  "name": "El Mallorquín",
+  "short_name": "El Mallorquín",
+  "description": "Buscador de granjas y precios de lavado.",
+  "lang": "es-AR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5ead8",
+  "theme_color": "#5c3a21",
+  "icons": [
+    {
+      "src": "iconos/192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "iconos/512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "iconos/mascara-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
