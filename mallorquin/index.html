@@ -61,6 +61,17 @@
     letter-spacing: -0.02em;
     line-height: 1;
   }
+  button.price { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  .sumar { display: block; margin-top: 10px; padding: 9px 4px; border-radius: 8px; background: #e6eedd; color: #35501f; font-size: 16px; font-weight: 700; text-align: center; }
+  .price[aria-pressed="true"] { border-color: var(--green); box-shadow: 0 0 0 2px var(--green); }
+  .price[aria-pressed="true"] .sumar { background: var(--green); color: #fff; }
+  body.con-suma { padding-bottom: 130px; }
+  .suma { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #e6eedd; border-top: 2px solid #b5c9a0; color: #2c4319; box-shadow: 0 -6px 20px rgba(61,38,20,.12); padding-bottom: env(safe-area-inset-bottom); }
+  .suma[hidden] { display: none !important; }
+  .suma { display: flex; align-items: center; gap: 12px; padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); }
+  .suma .tot { flex: 1; font-size: 17px; font-weight: 600; }
+  .suma .tot b { display: block; font-size: 30px; line-height: 1.15; }
+  .suma button { min-height: 56px; padding: 0 20px; border: 1.5px solid #b5c9a0; border-radius: 12px; background: #fffbf2; color: inherit; font: 700 18px 'Inter', system-ui, sans-serif; cursor: pointer; }
   .clima { margin: 0 0 20px; background: #dfeaf0; border: 1.5px solid #b9cfda; border-radius: 14px; color: #24404d; }
   .clima[hidden] { display: none; }
   .clima summary { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 16px; cursor: pointer; list-style: none; }
@@ -385,6 +396,11 @@
 
 <div class="results" id="results"></div>
 
+<div class="suma" id="suma" hidden>
+  <div class="tot" id="sumaTot" aria-live="polite"></div>
+  <button type="button" id="sumaBorrar">Borrar</button>
+</div>
+
 <footer>
   <div>178 granjas vigentes</div>
   <div class="prices-info">Lavado simple: $62,77/m² · + piso: $104,44/m² (adic. $41,67)</div>
@@ -436,6 +452,39 @@ function renderAviso(g) {
   return '';
 }
 
+/* ---------- Sumar granjas ---------- */
+const clave = g => [g.codigo, g.nombre, g.detalle, g.m2].join('|');
+let suma = {}; // clave de la granja -> 'simple' o 'piso'
+try { suma = JSON.parse(localStorage.getItem('mallorquin-suma')) || {}; } catch {}
+const precioDe = (g, tipo) => Math.round(g.m2 * (tipo === 'piso' ? PRECIO_PISO : PRECIO_SIMPLE) * 100) / 100;
+
+function botonPrecio(g, tipo, titulo, precio) {
+  const si = suma[clave(g)] === tipo;
+  return `<button type="button" class="price ${tipo === 'piso' ? 'combo' : ''}" data-g="${GRANJAS.indexOf(g)}" data-tipo="${tipo}" aria-pressed="${si}">
+          <span class="price-lbl">${titulo}</span>
+          <span class="price-val" style="display:block">${fmtMoney(precio)}</span>
+          <span class="sumar">${si ? '✓ Sumada' : '+ Sumar'}</span>
+        </button>`;
+}
+
+function pintarSuma() {
+  const lista = GRANJAS.filter(g => suma[clave(g)]);
+  document.getElementById('suma').hidden = !lista.length;
+  document.body.classList.toggle('con-suma', lista.length > 0);
+  const plata = lista.reduce((t, g) => t + precioDe(g, suma[clave(g)]), 0);
+  document.getElementById('sumaTot').innerHTML = `Total de ${lista.length} ${lista.length === 1 ? 'granja' : 'granjas'}<b>$${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(plata)}</b>`;
+}
+
+function cambiarSuma() {
+  try { localStorage.setItem('mallorquin-suma', JSON.stringify(suma)); } catch {}
+  document.querySelectorAll('button.price').forEach(b => {
+    const si = suma[clave(GRANJAS[b.dataset.g])] === b.dataset.tipo;
+    b.setAttribute('aria-pressed', si);
+    b.querySelector('.sumar').textContent = si ? '✓ Sumada' : '+ Sumar';
+  });
+  pintarSuma();
+}
+
 function renderCard(g) {
   const simple = g.m2 * PRECIO_SIMPLE;
   const piso = g.m2 * PRECIO_PISO;
@@ -464,14 +513,8 @@ function renderCard(g) {
         <span class="val">${fmtM2(g.m2)} <small>m²</small></span>
       </div>
       <div class="prices">
-        <div class="price">
-          <div class="price-lbl">Lavado simple</div>
-          <div class="price-val">${fmtMoney(simple)}</div>
-        </div>
-        <div class="price combo">
-          <div class="price-lbl">Simple + piso</div>
-          <div class="price-val">${fmtMoney(piso)}</div>
-        </div>
+        ${botonPrecio(g, 'simple', 'Lavado simple', simple)}
+        ${botonPrecio(g, 'piso', 'Simple + piso', piso)}
       </div>
     </div>`;
 }
@@ -530,6 +573,19 @@ clearBtn.addEventListener('click', () => {
 });
 
 render('');
+pintarSuma();
+results.addEventListener('click', e => {
+  const b = e.target.closest('button.price');
+  if (!b) return;
+  const k = clave(GRANJAS[b.dataset.g]);
+  if (suma[k] === b.dataset.tipo) delete suma[k]; else suma[k] = b.dataset.tipo;
+  cambiarSuma();
+});
+document.getElementById('sumaBorrar').addEventListener('click', () => {
+  if (!confirm('¿Borrar el total y empezar de nuevo?')) return;
+  suma = {};
+  cambiarSuma();
+});
 
 /* ---------- Clima: solo de 6 a 18 h ---------- */
 // El primero es el de la barra. Para sumar un lugar, agregá un renglón.
