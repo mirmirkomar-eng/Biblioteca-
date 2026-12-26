@@ -61,6 +61,26 @@
     letter-spacing: -0.02em;
     line-height: 1;
   }
+  .clima { margin: 0 0 20px; background: #dfeaf0; border: 1.5px solid #b9cfda; border-radius: 14px; color: #24404d; }
+  .clima[hidden] { display: none; }
+  .clima summary { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 16px; cursor: pointer; list-style: none; }
+  .clima summary::-webkit-details-marker { display: none; }
+  .clima .ico { font-size: 28px; line-height: 1; }
+  .clima .txt { flex: 1; font-size: 18px; font-weight: 600; line-height: 1.25; }
+  .clima .txt b { font-size: 21px; }
+  .clima .flecha { font-size: 22px; transition: transform .2s; }
+  .clima[open] .flecha { transform: rotate(180deg); }
+  .dia { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid #b9cfda; }
+  .dia .que { flex: 1; font-size: 17px; }
+  .dia .que strong { display: block; font-size: 19px; }
+  .dia .grados { font-size: 24px; font-weight: 700; text-align: right; white-space: nowrap; }
+  .dia .grados small { display: block; font-size: 14px; font-weight: 500; }
+  .clima .txt small { display: block; font-size: 14px; font-weight: 500; }
+  .lugares { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 16px; border-top: 1px solid #b9cfda; }
+  .lugares button { min-height: 48px; padding: 6px 8px; border: 1.5px solid #b9cfda; border-radius: 10px; background: #f6fafc; color: inherit; font: 600 16px/1.2 'Inter', system-ui, sans-serif; cursor: pointer; }
+  .lugares button[aria-pressed="true"] { background: #24404d; border-color: #24404d; color: #fff; }
+  .clima .pie { padding: 10px 16px; border-top: 1px solid #b9cfda; font-size: 14px; }
+  .clima .pie a { color: inherit; }
   .logo { display: block; margin: 0 auto 12px; }
   h1 .amp {
     color: var(--accent);
@@ -340,6 +360,12 @@
 </style>
 </head>
 <body>
+<details class="clima" id="clima" hidden>
+  <summary><span class="ico" id="climaIco"></span><span class="txt" id="climaTxt"></span><span class="flecha" aria-hidden="true">▾</span></summary>
+  <div class="lugares" id="climaLugares"></div>
+  <div id="climaDias" aria-live="polite"></div>
+  <div class="pie" id="climaPie"></div>
+</details>
 <header>
   <img class="logo" src="iconos/galpon.svg" alt="" width="84" height="84">
   <h1>El Mallorquín</h1>
@@ -504,6 +530,99 @@ clearBtn.addEventListener('click', () => {
 });
 
 render('');
+
+/* ---------- Clima: solo de 6 a 18 h ---------- */
+// El primero es el de la barra. Para sumar un lugar, agregá un renglón.
+const LUGARES = [
+  { nombre: 'Capitán Sarmiento', lat: -34.17, lon: -59.79 },
+  { nombre: 'Pergamino', lat: -33.89, lon: -60.57 },
+  { nombre: 'Arrecifes', lat: -34.06, lon: -60.10 },
+  { nombre: 'Chascomús', lat: -35.58, lon: -58.01 },
+  { nombre: 'Carmen de Areco', lat: -34.38, lon: -59.82 },
+  { nombre: 'San Pedro', lat: -33.68, lon: -59.67 },
+  { nombre: 'Baradero', lat: -33.81, lon: -59.50 },
+  { nombre: 'Salto', lat: -34.29, lon: -60.25 },
+];
+let elegido = 0, ultimo = null;
+const DESDE = 6, HASTA = 18, GUARDADO = 'mallorquin-clima';
+const URL_CLIMA = `https://api.open-meteo.com/v1/forecast?latitude=${LUGARES.map(l => l.lat)}&longitude=${LUGARES.map(l => l.lon)}&hourly=temperature_2m,precipitation_probability,weather_code,wind_gusts_10m&timezone=America%2FArgentina%2FBuenos_Aires&forecast_days=6`;
+const $ = id => document.getElementById(id);
+const ahoraAR = (t = Date.now()) => new Date(t - 3 * 3600e3).toISOString(); // Argentina: UTC-3 todo el año
+
+function resumirDias(datos) {
+  const hoy = ahoraAR().slice(0, 10), hora = +ahoraAR().slice(11, 13), dias = new Map();
+  datos.time.forEach((t, i) => {
+    const fecha = t.slice(0, 10), h = +t.slice(11, 13);
+    if (fecha < hoy || h < DESDE || h > HASTA || (fecha === hoy && (hora >= HASTA || h < hora))) return;
+    if (datos.temperature_2m[i] == null) return;
+    if (!dias.has(fecha)) dias.set(fecha, []);
+    dias.get(fecha).push({ h, temp: datos.temperature_2m[i], prob: datos.precipitation_probability[i] ?? 0, cod: datos.weather_code[i] ?? 0, viento: datos.wind_gusts_10m[i] ?? 0 });
+  });
+  const manana = ahoraAR(Date.now() + 864e5).slice(0, 10);
+  return [...dias].slice(0, 5).map(([fecha, horas]) => {
+    const d = new Date(fecha + 'T12:00:00Z');
+    const semana = d.toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'UTC' });
+    const nombre = fecha === hoy ? 'Hoy' : fecha === manana ? 'Mañana' : semana[0].toUpperCase() + semana.slice(1) + ' ' + d.getUTCDate();
+    // La lluvia de cada hora es la de la hora anterior: la de las 7 cayó entre las 6 y las 7.
+    const lluvia = horas.length > 1 ? horas.slice(1) : horas;
+    const prob = Math.max(...lluvia.map(x => x.prob));
+    const primera = lluvia.find(x => x.prob >= (prob >= 60 ? 60 : 30));
+    const tormenta = lluvia.some(x => x.cod >= 95 && x.prob >= 30);
+    let que = 'No llueve', ico = '☀️';
+    if (prob >= 30) {
+      que = (prob >= 60 ? (tormenta ? 'Tormenta' : 'Llueve') : 'Puede llover');
+      if (primera.h - 1 > horas[0].h) que += ` desde las ${primera.h - 1}`;
+      ico = tormenta ? '⛈️' : prob >= 60 ? '🌧️' : '🌦️';
+    } else if (horas.filter(x => x.cod >= 3).length > horas.length / 2) ico = '☁️';
+    if (Math.max(...horas.map(x => x.viento)) >= 50) que += ', viento fuerte';
+    const temps = horas.map(x => x.temp);
+    return { nombre, que, ico, max: Math.round(Math.max(...temps)), min: Math.round(Math.min(...temps)) };
+  });
+}
+
+function pintarClima(guardado) {
+  // Si cambia la lista de lugares, lo guardado antes no sirve.
+  const sirve = guardado?.datos?.length === LUGARES.length && guardado.url === URL_CLIMA;
+  ultimo = sirve ? guardado : null;
+  const dias = sirve ? resumirDias(guardado.datos[0]) : [];
+  $('clima').hidden = !dias.length;
+  if (!dias.length) return;
+  $('climaIco').textContent = dias[0].ico;
+  $('climaTxt').innerHTML = `${dias[0].nombre} <b>${dias[0].max}°</b> · ${dias[0].que}<small>${LUGARES[0].nombre}</small>`;
+  pintarLugar();
+}
+
+function pintarLugar() {
+  const dias = resumirDias(ultimo.datos[elegido]);
+  $('climaLugares').innerHTML = LUGARES.map((l, i) => `<button type="button" data-i="${i}" aria-pressed="${i === elegido}">${l.nombre}</button>`).join('');
+  $('climaDias').innerHTML = dias.map(d => `<div class="dia"><span class="ico">${d.ico}</span><div class="que"><strong>${d.nombre}</strong>${d.que}</div><div class="grados">${d.max}°<small>mín. ${d.min}°</small></div></div>`).join('');
+  const t = ahoraAR(ultimo.cuando), esHoy = t.slice(0, 10) === ahoraAR().slice(0, 10);
+  $('climaPie').innerHTML = `${LUGARES[elegido].nombre}, de ${DESDE} a ${HASTA} h. Actualizado ${esHoy ? '' : `el ${+t.slice(8, 10)}/${+t.slice(5, 7)} `}a las ${t.slice(11, 16)}. Datos: <a href="https://open-meteo.com/">Open-Meteo</a>`;
+}
+
+async function actualizarClima() {
+  let guardado = null;
+  try { guardado = JSON.parse(localStorage.getItem(GUARDADO)); pintarClima(guardado); } catch { guardado = null; }
+  if (ultimo && Date.now() - guardado.cuando < 30 * 60e3) return;
+  try {
+    const r = await fetch(URL_CLIMA);
+    if (!r.ok) return;
+    const nuevo = { url: URL_CLIMA, cuando: Date.now(), datos: (await r.json()).map(x => x.hourly) };
+    pintarClima(nuevo);
+    try { localStorage.setItem(GUARDADO, JSON.stringify(nuevo)); } catch {}
+  } catch {} // sin señal queda el último pronóstico guardado
+}
+$('climaLugares').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  elegido = +b.dataset.i;
+  pintarLugar();
+  $('climaLugares').children[elegido].focus();
+});
+// Al cerrar vuelve a Capitán Sarmiento, para que no quede mirando otro lugar sin darse cuenta.
+$('clima').addEventListener('toggle', () => { if (!$('clima').open && ultimo) { elegido = 0; pintarLugar(); } });
+actualizarClima();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) actualizarClima(); });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
